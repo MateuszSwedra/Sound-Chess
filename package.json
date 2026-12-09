@@ -1,0 +1,19 @@
+{
+  "name": "sound-chess",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "concurrently -n web,bridge -c cyan,magenta \"npm run dev -w apps/web\" \"npm run dev -w apps/bridge\"",
+    "dev:web": "npm run dev -w apps/web",
+    "dev:bridge": "npm run dev -w apps/bridge",
+    "build": "npm run build -w apps/web",
+    "preview": "npm run preview -w apps/web"
+  },
+  "workspaces": [
+    "apps/web",
+    "apps/bridge"
+  ],
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
