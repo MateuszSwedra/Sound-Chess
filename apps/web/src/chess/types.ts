@@ -22,6 +22,8 @@ export type MoveEvent = {
   isCheck: boolean;
   isCheckmate: boolean;
   san: string;
+  /** 0-based index in the PGN script. */
+  scriptIndex: number;
 };
 
 export type PendingPromotion = {
@@ -30,8 +32,13 @@ export type PendingPromotion = {
   color: Color;
 };
 
+/** Canonical chess.js order (rank 8 → 1, file a → h). */
 export const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 export const RANKS = ["8", "7", "6", "5", "4", "3", "2", "1"] as const;
+
+/** Black at the bottom — board rotated 180°. */
+export const DISPLAY_FILES = ["h", "g", "f", "e", "d", "c", "b", "a"] as const;
+export const DISPLAY_RANKS = ["1", "2", "3", "4", "5", "6", "7", "8"] as const;
 
 export const PIECE_GLYPHS: Record<PieceKey, string> = {
   wk: "♔",

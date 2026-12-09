@@ -144,10 +144,7 @@ define :play_start do
   end
 end
 
-live_loop :show_ambient do
-  synth :hollow, note: :e2, amp: 0.08, attack: 1.2, release: 3.0, cutoff: 70
-  sleep 4
-end
+# Ambient wyłączony — tło to remixy z przeglądarki (zmiana przy zbiciu wieży).
 
 live_loop :chess_start do
   use_real_time

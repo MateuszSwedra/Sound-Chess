@@ -6,6 +6,14 @@ import {
   squareToMidi,
   type SonicConnectionState,
 } from "./audio/sonicClient";
+import {
+  CUSTOM_CAPTURE_PIECES,
+  KNIGHT_THEME_SCRIPT_INDEX,
+  PORTRAITS,
+  REEL_VIDEOS,
+  SPECTACLE_AFTER_PLY,
+  showMedia,
+} from "./audio/showMedia";
 import { Board, type FlyingPiece } from "./chess/Board";
 import { findKingSquare } from "./chess/geometry";
 import { useGame } from "./chess/useGame";
@@ -33,11 +41,14 @@ export default function App() {
     token: number;
   }>({ san: "", tone: "move", token: 0 });
   const [curtain, setCurtain] = useState(true);
+  const [spectacle, setSpectacle] = useState(false);
 
   const burstIdRef = useRef(0);
   const flightIdRef = useRef(0);
   const flashTimerRef = useRef<number | null>(null);
   const flightTimerRef = useRef<number | null>(null);
+  const reelRefs = useRef<(HTMLVideoElement | null)[]>([]);
+  const spectacleRef = useRef(false);
 
   const triggerFlash = useCallback((kind: "capture" | "check" | "mate") => {
     if (flashTimerRef.current !== null) {
@@ -53,60 +64,75 @@ export default function App() {
     );
   }, []);
 
-  const handleMove = useCallback(
-    (event: MoveEvent) => {
-      // OSC first — don't wait on React paints
-      const intensity = event.isCheckmate
-        ? 3
-        : event.isCheck
-          ? 2
-          : event.isCapture
-            ? 1
-            : 0;
-      sonicClient.send("/chess/intensity", [intensity]);
+  const handleAudio = useCallback((event: MoveEvent) => {
+    const intensity = event.isCheckmate
+      ? 3
+      : event.isCheck
+        ? 2
+        : event.isCapture
+          ? 1
+          : 0;
+    sonicClient.send("/chess/intensity", [intensity]);
 
-      const baseArgs = [
-        pieceCode(event.piece),
-        squareToMidi(event.from),
-        squareToMidi(event.to),
+    const baseArgs = [
+      pieceCode(event.piece),
+      squareToMidi(event.from),
+      squareToMidi(event.to),
+      colorCode(event.color),
+    ];
+
+    const materialsOn = spectacleRef.current;
+
+    if (event.scriptIndex === KNIGHT_THEME_SCRIPT_INDEX) {
+      showMedia.playKnightTheme();
+    }
+
+    if (event.isCastle) {
+      sonicClient.send("/chess/castle", [
+        event.san.includes("O-O-O") ? 0 : 1,
         colorCode(event.color),
-      ];
-
-      if (event.isCastle) {
-        sonicClient.send("/chess/castle", [
-          event.san.includes("O-O-O") ? 0 : 1,
-          colorCode(event.color),
-        ]);
-      } else if (event.isCapture) {
+      ]);
+    } else if (event.isCapture) {
+      const captured = event.captured ?? "p";
+      const useCustom =
+        materialsOn && CUSTOM_CAPTURE_PIECES.has(captured);
+      if (!useCustom) {
         sonicClient.send("/chess/capture", [
           ...baseArgs,
-          pieceCode(event.captured ?? "p"),
-        ]);
-      } else {
-        sonicClient.send("/chess/move", baseArgs);
-      }
-
-      if (event.isPromotion && event.promotion) {
-        sonicClient.send("/chess/promote", [
-          pieceCode(event.promotion),
-          colorCode(event.color),
-          squareToMidi(event.to),
+          pieceCode(captured),
         ]);
       }
-
-      if (event.isCheckmate) {
-        sonicClient.send("/chess/mate", [colorCode(event.color)]);
-      } else if (event.isCheck) {
-        sonicClient.send("/chess/check", [colorCode(event.color)]);
+      if (materialsOn) {
+        showMedia.playCaptureSfx(captured);
       }
+    } else {
+      sonicClient.send("/chess/move", baseArgs);
+    }
 
+    if (event.isPromotion && event.promotion) {
+      sonicClient.send("/chess/promote", [
+        pieceCode(event.promotion),
+        colorCode(event.color),
+        squareToMidi(event.to),
+      ]);
+    }
+
+    if (event.isCheckmate) {
+      sonicClient.send("/chess/mate", [colorCode(event.color)]);
+    } else if (event.isCheck) {
+      sonicClient.send("/chess/check", [colorCode(event.color)]);
+    }
+  }, []);
+
+  const handleVisual = useCallback(
+    (event: MoveEvent) => {
       burstIdRef.current += 1;
       flightIdRef.current += 1;
       const burstId = burstIdRef.current;
       const flightId = flightIdRef.current;
 
       setNoteBursts((prev) => [
-        ...prev.slice(-20),
+        ...prev.slice(-6),
         {
           id: burstId,
           from: event.from,
@@ -155,7 +181,15 @@ export default function App() {
     [triggerFlash],
   );
 
-  const game = useGame(handleMove);
+  const game = useGame({ onAudio: handleAudio, onVisual: handleVisual });
+
+  useEffect(() => {
+    if (game.ply >= SPECTACLE_AFTER_PLY && !spectacleRef.current) {
+      spectacleRef.current = true;
+      setSpectacle(true);
+      showMedia.enterSpectacle();
+    }
+  }, [game.ply]);
 
   const spotlight =
     game.status === "check" || game.status === "checkmate"
@@ -176,18 +210,28 @@ export default function App() {
 
   const startShow = useCallback(() => {
     setCurtain(false);
+    showMedia.arm();
     sonicClient.send("/chess/start", [1]);
   }, []);
 
   const resetShow = useCallback(() => {
+    spectacleRef.current = false;
+    setSpectacle(false);
+    showMedia.stop();
     game.reset();
     setNoteBursts([]);
     setFlying(null);
     setBoardFlash(null);
     setSanCue({ san: "", tone: "move", token: 0 });
+    showMedia.arm();
     sonicClient.send("/chess/start", [1]);
     sonicClient.send("/chess/intensity", [0]);
   }, [game]);
+
+  const advanceMove = useCallback(() => {
+    if (curtain) return;
+    game.stepNext();
+  }, [curtain, game]);
 
   useEffect(() => {
     sonicClient.connect();
@@ -195,20 +239,43 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!spectacle) return;
+    for (const video of reelRefs.current) {
+      if (!video) continue;
+      video.muted = true;
+      void video.play().catch(() => {});
+    }
+  }, [spectacle]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement) {
+        const tag = event.target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA") return;
+      }
+
       if (event.key === "Enter" && curtain) {
         event.preventDefault();
         startShow();
         return;
       }
-      if (event.key === "r" || event.key === "R") {
-        if (event.target instanceof HTMLElement) {
-          const tag = event.target.tagName;
-          if (tag === "INPUT" || tag === "TEXTAREA") return;
+
+      if (event.code === "Space" || event.key === " ") {
+        event.preventDefault();
+        if (curtain) {
+          startShow();
+          return;
         }
+        advanceMove();
+        return;
+      }
+
+      if (event.key === "r" || event.key === "R") {
         event.preventDefault();
         resetShow();
+        return;
       }
+
       if (event.key === "f" || event.key === "F") {
         event.preventDefault();
         if (!document.fullscreenElement) {
@@ -220,7 +287,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [curtain, resetShow, startShow]);
+  }, [advanceMove, curtain, resetShow, startShow]);
 
   useEffect(() => {
     return () => {
@@ -234,7 +301,16 @@ export default function App() {
   }, []);
 
   return (
-    <div className={`app app--show ${curtain ? "app--curtain" : ""}`}>
+    <div
+      className={[
+        "app",
+        "app--show",
+        curtain ? "app--curtain" : "",
+        spectacle ? "app--spectacle" : "app--classic",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <div className="atmosphere" aria-hidden />
       <div
         className={`haze ${boardFlash ? `haze--${boardFlash}` : ""}`}
@@ -245,19 +321,74 @@ export default function App() {
         <div className="curtain">
           <p className="curtain-brand">Sound Chess</p>
           <h1 className="curtain-title">SHOW</h1>
-          <p className="curtain-sub">Partia na żywo</p>
+          <p className="curtain-sub">Partia stulecia · Byrne vs Fischer</p>
           <button type="button" className="reset-btn curtain-btn" onClick={startShow}>
             Start
           </button>
-          <p className="curtain-hint">Enter · F pełny ekran · R nowa partia</p>
+          <p className="curtain-hint">Spacja = następny ruch · F pełny ekran · R od początku</p>
           <p className={`sonic-dot sonic-dot--${sonicState}`} title={sonicState} />
         </div>
       ) : (
         <>
+          {!spectacle ? (
+            <aside className="match-card" aria-label="Informacje o partii">
+              <p className="match-card-kicker">Partia stulecia</p>
+              <p className="match-card-players">
+                <span>Donald Byrne</span>
+                <span className="match-card-vs">vs</span>
+                <span>Robert James Fischer</span>
+              </p>
+              <p className="match-card-meta">New York · 1956</p>
+            </aside>
+          ) : null}
+
+          <aside className="reel-rail" aria-hidden={!spectacle}>
+            {PORTRAITS.map((portrait) => (
+              <figure
+                key={portrait.name}
+                className={`reel reel--portrait reel--${portrait.side} ${
+                  spectacle ? "reel--covered" : ""
+                }`}
+              >
+                <img
+                  src={portrait.src}
+                  alt={portrait.name}
+                  width={250}
+                  height={341}
+                  decoding="async"
+                />
+                <figcaption className="portrait-caption">
+                  <span className="portrait-name">{portrait.name}</span>
+                  <span className="portrait-role">{portrait.role}</span>
+                </figcaption>
+              </figure>
+            ))}
+            {spectacle
+              ? REEL_VIDEOS.map((reel, index) => (
+                  <div
+                    key={reel.label}
+                    className={`reel reel--video reel--${reel.side}`}
+                  >
+                    <video
+                      ref={(el) => {
+                        reelRefs.current[index] = el;
+                      }}
+                      src={reel.src}
+                      muted
+                      loop
+                      autoPlay
+                      playsInline
+                      preload="metadata"
+                    />
+                  </div>
+                ))
+              : null}
+          </aside>
+
           <header className="showbar">
-            <div className="show-brand" aria-hidden>
-              <span>♪</span> Sound Chess
-            </div>
+            <p className="remix-hint remix-hint--quiet">
+              {spectacle ? "remix" : "Sonic Pi"}
+            </p>
             <div
               className={`turn-banner turn-banner--${game.turn} ${
                 game.status === "check" || game.status === "checkmate"
@@ -277,7 +408,7 @@ export default function App() {
               type="button"
               className="ghost-reset"
               onClick={resetShow}
-              title="Nowa partia (R)"
+              title="Od początku (R)"
             >
               ↻
             </button>
@@ -294,6 +425,7 @@ export default function App() {
               boardFlash={boardFlash}
               flying={flying}
               spotlight={spotlight}
+              interactive={false}
               onSquareClick={game.trySelectOrMove}
               onPromote={game.confirmPromotion}
               onCancelPromotion={game.cancelPromotion}

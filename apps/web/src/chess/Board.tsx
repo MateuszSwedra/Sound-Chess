@@ -1,13 +1,13 @@
 import type { CSSProperties } from "react";
 import type { Color, Piece, PieceSymbol, Square } from "chess.js";
 import {
-  FILES,
+  DISPLAY_FILES,
+  DISPLAY_RANKS,
   PIECE_GLYPHS,
-  RANKS,
   type PieceKey,
   type PendingPromotion,
 } from "./types";
-import { squareToPercent } from "./geometry";
+import { squareToBoardIndex, squareToPercent } from "./geometry";
 import { NoteParticles, type NoteBurst } from "../fx/NoteParticles";
 
 export type FlyingPiece = {
@@ -28,6 +28,7 @@ type Props = {
   boardFlash: null | "capture" | "check" | "mate";
   flying: FlyingPiece | null;
   spotlight: Square | null;
+  interactive?: boolean;
   onSquareClick: (square: Square) => void;
   onPromote: (piece: "q" | "r" | "b" | "n") => void;
   onCancelPromotion: () => void;
@@ -59,6 +60,7 @@ export function Board({
   boardFlash,
   flying,
   spotlight,
+  interactive = true,
   onSquareClick,
   onPromote,
   onCancelPromotion,
@@ -73,16 +75,18 @@ export function Board({
           "board",
           boardFlash ? `board--flash-${boardFlash}` : "",
           spotlight ? "board--spotlight" : "",
+          interactive ? "" : "board--replay",
         ]
           .filter(Boolean)
           .join(" ")}
         role="grid"
         aria-label="Szachownica"
       >
-        {RANKS.map((rank, rankIndex) =>
-          FILES.map((file, fileIndex) => {
+        {DISPLAY_RANKS.map((rank, rankIndex) =>
+          DISPLAY_FILES.map((file, fileIndex) => {
             const square = `${file}${rank}` as Square;
-            const piece = board[rankIndex][fileIndex];
+            const { fileIndex: bf, rankIndex: br } = squareToBoardIndex(square);
+            const piece = board[br][bf];
             const light = isLightSquare(fileIndex, rankIndex);
             const isSelected = selected === square;
             const isLegal = legalTargets.has(square);
@@ -96,6 +100,8 @@ export function Board({
               <button
                 key={square}
                 type="button"
+                tabIndex={interactive ? 0 : -1}
+                disabled={!interactive}
                 className={[
                   "square",
                   light ? "square--light" : "square--dark",
@@ -107,7 +113,9 @@ export function Board({
                 ]
                   .filter(Boolean)
                   .join(" ")}
-                onClick={() => onSquareClick(square)}
+                onClick={() => {
+                  if (interactive) onSquareClick(square);
+                }}
                 aria-label={
                   piece
                     ? `${square}, ${piece.color === "w" ? "biały" : "czarny"} ${piece.type}`

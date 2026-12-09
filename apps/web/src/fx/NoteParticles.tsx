@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Color, PieceSymbol, Square } from "chess.js";
-import { FILES, RANKS } from "../chess/types";
+import { DISPLAY_FILES, DISPLAY_RANKS } from "../chess/types";
 
 export type NoteBurst = {
   id: number;
@@ -56,8 +56,12 @@ const PIECE_HUE: Record<PieceSymbol, number> = {
 const GLYPHS: Particle["glyph"][] = ["♩", "♪", "♫", "♬", "♭", "♯"];
 
 function squareCenter(square: Square, size: number) {
-  const fileIndex = FILES.indexOf(square[0] as (typeof FILES)[number]);
-  const rankIndex = RANKS.indexOf(square[1] as (typeof RANKS)[number]);
+  const fileIndex = DISPLAY_FILES.indexOf(
+    square[0] as (typeof DISPLAY_FILES)[number],
+  );
+  const rankIndex = DISPLAY_RANKS.indexOf(
+    square[1] as (typeof DISPLAY_RANKS)[number],
+  );
   const cell = size / 8;
   return {
     x: fileIndex * cell + cell / 2,
@@ -81,14 +85,18 @@ export function NoteParticles({ bursts }: Props) {
   const particlesRef = useRef<Particle[]>([]);
   const seenRef = useRef<Set<number>>(new Set());
   const rafRef = useRef<number>(0);
+  const runningRef = useRef(false);
+  const kickRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    let spawned = false;
     for (const burst of bursts) {
       if (seenRef.current.has(burst.id)) continue;
       seenRef.current.add(burst.id);
+      spawned = true;
 
       const size = canvas.clientWidth || 600;
       const from = squareCenter(burst.from, size);
@@ -102,7 +110,7 @@ export function NoteParticles({ bursts }: Props) {
       const ny = dx / length;
 
       const dramatic = burst.isCapture || burst.isCheck || burst.isCheckmate;
-      const count = burst.isCheckmate ? 28 : burst.isCapture ? 22 : burst.isCheck ? 16 : 11;
+      const count = burst.isCheckmate ? 18 : burst.isCapture ? 14 : burst.isCheck ? 11 : 8;
 
       for (let i = 0; i < count; i++) {
         const offset = (i / Math.max(count - 1, 1) - 0.5) * (dramatic ? 56 : 40);
@@ -135,7 +143,7 @@ export function NoteParticles({ bursts }: Props) {
       }
 
       if (burst.isCapture || burst.isCheckmate) {
-        for (let r = 0; r < (burst.isCheckmate ? 4 : 3); r++) {
+        for (let r = 0; r < (burst.isCheckmate ? 3 : 2); r++) {
           particlesRef.current.push({
             kind: "ring",
             x: to.x,
@@ -157,7 +165,7 @@ export function NoteParticles({ bursts }: Props) {
           });
         }
 
-        const shards = burst.isCheckmate ? 28 : 20;
+        const shards = burst.isCheckmate ? 16 : 12;
         for (let i = 0; i < shards; i++) {
           const angle = (Math.PI * 2 * i) / shards + Math.random() * 0.25;
           const speed = 140 + Math.random() * 220;
@@ -180,7 +188,7 @@ export function NoteParticles({ bursts }: Props) {
           });
         }
 
-        for (let i = 0; i < 18; i++) {
+        for (let i = 0; i < 10; i++) {
           const angle = Math.random() * Math.PI * 2;
           const speed = 40 + Math.random() * 120;
           particlesRef.current.push({
@@ -219,8 +227,9 @@ export function NoteParticles({ bursts }: Props) {
           glyph: "♯",
         });
 
-        for (let i = 0; i < (burst.isCheckmate ? 16 : 10); i++) {
-          const angle = (Math.PI * 2 * i) / (burst.isCheckmate ? 16 : 10);
+        const rays = burst.isCheckmate ? 10 : 6;
+        for (let i = 0; i < rays; i++) {
+          const angle = (Math.PI * 2 * i) / rays;
           particlesRef.current.push({
             kind: "fly",
             x: to.x,
@@ -247,12 +256,14 @@ export function NoteParticles({ bursts }: Props) {
         }
       }
     }
+
+    if (spawned) kickRef.current?.();
   }, [bursts]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) return;
 
     let last = performance.now();
@@ -261,9 +272,10 @@ export function NoteParticles({ bursts }: Props) {
       const parent = canvas.parentElement;
       if (!parent) return;
       const size = Math.min(parent.clientWidth, parent.clientHeight);
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = size * dpr;
-      canvas.height = size * dpr;
+      // Cap DPR — full retina is costly on weak GPUs, looks nearly the same
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.max(1, Math.floor(size * dpr));
+      canvas.height = Math.max(1, Math.floor(size * dpr));
       canvas.style.width = `${size}px`;
       canvas.style.height = `${size}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -274,6 +286,13 @@ export function NoteParticles({ bursts }: Props) {
     if (canvas.parentElement) observer.observe(canvas.parentElement);
 
     const tick = (now: number) => {
+      if (particlesRef.current.length === 0) {
+        runningRef.current = false;
+        rafRef.current = 0;
+        ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+        return;
+      }
+
       const dt = Math.min(0.033, (now - last) / 1000);
       last = now;
       const size = canvas.clientWidth;
@@ -315,6 +334,7 @@ export function NoteParticles({ bursts }: Props) {
 
         ctx.save();
         ctx.globalAlpha = alpha;
+        ctx.shadowBlur = 0;
 
         if (p.kind === "ring") {
           const radius = (p.radius ?? 8) + (p.grow ?? 100) * t;
@@ -322,8 +342,6 @@ export function NoteParticles({ bursts }: Props) {
           ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
           ctx.strokeStyle = p.color;
           ctx.lineWidth = Math.max(1, (p.lineWidth ?? 3) * (1 - t));
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 18;
           ctx.stroke();
         } else if (p.kind === "pulse") {
           const radius = (p.size ?? 100) + (p.grow ?? 40) * Math.sin(t * Math.PI);
@@ -341,8 +359,6 @@ export function NoteParticles({ bursts }: Props) {
           ctx.fillRect(0, 0, size, size);
         } else if (p.kind === "spark") {
           ctx.fillStyle = p.color;
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 10;
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.size * (1 - t * 0.5), 0, Math.PI * 2);
           ctx.fill();
@@ -356,11 +372,6 @@ export function NoteParticles({ bursts }: Props) {
           ctx.font = `700 ${p.size * scale}px "Segoe UI Symbol", "Apple Color Emoji", sans-serif`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = p.stroke ?? "rgba(255,255,255,0.45)";
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 22;
-          ctx.strokeText(p.glyph, 0, 0);
           ctx.fillStyle = p.color;
           ctx.fillText(p.glyph, 0, 0);
         }
@@ -373,8 +384,17 @@ export function NoteParticles({ bursts }: Props) {
       rafRef.current = requestAnimationFrame(tick);
     };
 
-    rafRef.current = requestAnimationFrame(tick);
+    const kick = () => {
+      if (runningRef.current) return;
+      runningRef.current = true;
+      last = performance.now();
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    kickRef.current = kick;
+
     return () => {
+      kickRef.current = null;
+      runningRef.current = false;
       cancelAnimationFrame(rafRef.current);
       observer.disconnect();
     };

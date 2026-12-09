@@ -1,6 +1,10 @@
-import { useCallback, useMemo, useState } from "react";
-import { Chess, type PieceSymbol, type Square } from "chess.js";
-import type { GameStatus, MoveEvent, PendingPromotion } from "./types";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Chess, type Move, type Square } from "chess.js";
+import type { GameStatus, MoveEvent } from "./types";
+import pgnText from "./game.pgn?raw";
+
+/** Sound fires this many ms before the board / FX update. */
+export const AUDIO_LEAD_MS = 140;
 
 function deriveStatus(game: Chess): GameStatus {
   if (game.isCheckmate()) return "checkmate";
@@ -10,15 +14,56 @@ function deriveStatus(game: Chess): GameStatus {
   return "playing";
 }
 
-export function useGame(onMove?: (event: MoveEvent) => void) {
+function loadScript(): Move[] {
+  const parser = new Chess();
+  parser.loadPgn(pgnText);
+  return parser.history({ verbose: true });
+}
+
+const SCRIPT = loadScript();
+
+function toMoveEvent(
+  game: Chess,
+  result: Move,
+  scriptIndex: number,
+): MoveEvent {
+  return {
+    from: result.from,
+    to: result.to,
+    piece: result.piece,
+    color: result.color,
+    captured: result.captured,
+    promotion: result.promotion,
+    isCapture:
+      Boolean(result.captured) ||
+      result.flags.includes("c") ||
+      result.flags.includes("e"),
+    isCastle: result.flags.includes("k") || result.flags.includes("q"),
+    isPromotion: Boolean(result.promotion),
+    isCheck: game.isCheck(),
+    isCheckmate: game.isCheckmate(),
+    san: result.san,
+    scriptIndex,
+  };
+}
+
+type MoveHandlers = {
+  onAudio?: (event: MoveEvent) => void;
+  onVisual?: (event: MoveEvent) => void;
+};
+
+export function useGame(handlers: MoveHandlers = {}) {
   const [game] = useState(() => new Chess());
   const [fen, setFen] = useState(game.fen());
-  const [selected, setSelected] = useState<Square | null>(null);
-  const [pendingPromotion, setPendingPromotion] =
-    useState<PendingPromotion | null>(null);
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(
     null,
   );
+  const [ply, setPly] = useState(0);
+  const plyRef = useRef(0);
+  const busyRef = useRef(false);
+  const leadTimerRef = useRef<number | null>(null);
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
 
   const status = useMemo(() => {
     const snapshot = new Chess(fen);
@@ -27,127 +72,74 @@ export function useGame(onMove?: (event: MoveEvent) => void) {
 
   const turn = useMemo(() => new Chess(fen).turn(), [fen]);
 
-  const legalTargets = useMemo(() => {
-    if (!selected) return new Set<Square>();
-    const snapshot = new Chess(fen);
-    const moves = snapshot.moves({ square: selected, verbose: true });
-    return new Set(moves.map((move) => move.to));
-  }, [fen, selected]);
-
   const sync = useCallback(() => {
     setFen(game.fen());
   }, [game]);
 
-  const emitMove = useCallback(
-    (event: MoveEvent) => {
-      onMove?.(event);
-    },
-    [onMove],
-  );
-
-  const applyMove = useCallback(
-    (from: Square, to: Square, promotion?: PieceSymbol) => {
-      try {
-        const result = game.move({ from, to, promotion });
-        if (!result) return false;
-
-        const event: MoveEvent = {
-          from,
-          to,
-          piece: result.piece,
-          color: result.color,
-          captured: result.captured,
-          promotion: result.promotion,
-          isCapture:
-            Boolean(result.captured) ||
-            result.flags.includes("c") ||
-            result.flags.includes("e"),
-          isCastle: result.flags.includes("k") || result.flags.includes("q"),
-          isPromotion: Boolean(result.promotion),
-          isCheck: game.isCheck(),
-          isCheckmate: game.isCheckmate(),
-          san: result.san,
-        };
-
-        setLastMove({ from, to });
-        setSelected(null);
-        setPendingPromotion(null);
-        sync();
-        emitMove(event);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [emitMove, game, sync],
-  );
-
-  const trySelectOrMove = useCallback(
-    (square: Square) => {
-      if (pendingPromotion) return;
-      if (status === "checkmate" || status === "stalemate" || status === "draw") {
-        return;
-      }
-
-      const snapshot = new Chess(fen);
-      const piece = snapshot.get(square);
-
-      if (selected) {
-        if (selected === square) {
-          setSelected(null);
-          return;
-        }
-
-        const moves = snapshot.moves({ square: selected, verbose: true });
-        const match = moves.find((move) => move.to === square);
-        if (!match) {
-          if (piece && piece.color === snapshot.turn()) {
-            setSelected(square);
-          } else {
-            setSelected(null);
-          }
-          return;
-        }
-
-        if (match.promotion) {
-          setPendingPromotion({
-            from: selected,
-            to: square,
-            color: match.color,
-          });
-          return;
-        }
-
-        applyMove(selected, square);
-        return;
-      }
-
-      if (piece && piece.color === snapshot.turn()) {
-        setSelected(square);
-      }
-    },
-    [applyMove, fen, pendingPromotion, selected, status],
-  );
-
-  const confirmPromotion = useCallback(
-    (piece: PieceSymbol) => {
-      if (!pendingPromotion) return;
-      applyMove(pendingPromotion.from, pendingPromotion.to, piece);
-    },
-    [applyMove, pendingPromotion],
-  );
-
-  const cancelPromotion = useCallback(() => {
-    setPendingPromotion(null);
+  const clearLeadTimer = useCallback(() => {
+    if (leadTimerRef.current !== null) {
+      window.clearTimeout(leadTimerRef.current);
+      leadTimerRef.current = null;
+    }
   }, []);
 
+  const stepNext = useCallback(() => {
+    if (busyRef.current) return false;
+    const index = plyRef.current;
+    if (index >= SCRIPT.length) return false;
+
+    const planned = SCRIPT[index];
+    const preview = new Chess(game.fen());
+    let result: Move;
+    try {
+      const moved = preview.move({
+        from: planned.from,
+        to: planned.to,
+        promotion: planned.promotion,
+      });
+      if (!moved) return false;
+      result = moved;
+    } catch {
+      return false;
+    }
+
+    const event = toMoveEvent(preview, result, index);
+    busyRef.current = true;
+    handlersRef.current.onAudio?.(event);
+
+    clearLeadTimer();
+    leadTimerRef.current = window.setTimeout(() => {
+      leadTimerRef.current = null;
+      try {
+        game.move({
+          from: planned.from,
+          to: planned.to,
+          promotion: planned.promotion,
+        });
+      } catch {
+        busyRef.current = false;
+        return;
+      }
+      plyRef.current = index + 1;
+      setPly(index + 1);
+      setLastMove({ from: result.from, to: result.to });
+      sync();
+      handlersRef.current.onVisual?.(event);
+      busyRef.current = false;
+    }, AUDIO_LEAD_MS);
+
+    return true;
+  }, [clearLeadTimer, game, sync]);
+
   const reset = useCallback(() => {
+    clearLeadTimer();
+    busyRef.current = false;
     game.reset();
-    setSelected(null);
-    setPendingPromotion(null);
+    plyRef.current = 0;
+    setPly(0);
     setLastMove(null);
     sync();
-  }, [game, sync]);
+  }, [clearLeadTimer, game, sync]);
 
   const board = useMemo(() => new Chess(fen).board(), [fen]);
 
@@ -156,13 +148,17 @@ export function useGame(onMove?: (event: MoveEvent) => void) {
     fen,
     turn,
     status,
-    selected,
-    legalTargets,
+    selected: null as Square | null,
+    legalTargets: new Set<Square>(),
     lastMove,
-    pendingPromotion,
-    trySelectOrMove,
-    confirmPromotion,
-    cancelPromotion,
+    pendingPromotion: null,
+    ply,
+    totalPlies: SCRIPT.length,
+    done: ply >= SCRIPT.length,
+    stepNext,
     reset,
+    trySelectOrMove: (_square: Square) => {},
+    confirmPromotion: (_piece: "q" | "r" | "b" | "n") => {},
+    cancelPromotion: () => {},
   };
 }
