@@ -622,6 +622,38 @@
   background: linear-gradient(145deg, #9a6540, #704428);
 }
 
+.coord {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: clamp(0.55rem, 1.35vw, 0.78rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  opacity: 0.88;
+  user-select: none;
+}
+
+.coord--rank {
+  top: 0.22em;
+  left: 0.28em;
+}
+
+.coord--file {
+  right: 0.28em;
+  bottom: 0.2em;
+}
+
+.square--light .coord {
+  color: #704428;
+}
+
+.square--dark .coord {
+  color: #f0d7b0;
+}
+
 .board--spotlight .square:not(.square--spotlight) {
   filter: brightness(0.55);
   transition: filter 220ms ease;
@@ -656,6 +688,15 @@
   inset: 0;
   background: rgba(255, 214, 120, 0.26);
   pointer-events: none;
+}
+
+.square--highlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(21, 120, 27, 0.55);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .square--legal .legal-dot {

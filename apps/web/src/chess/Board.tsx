@@ -91,11 +91,12 @@ export function Board({
   const dragRef = useRef<{ from: Square; moved: boolean } | null>(null);
   const [arrows, setArrows] = useState<BoardArrow[]>([]);
   const [draft, setDraft] = useState<BoardArrow | null>(null);
+  const [highlights, setHighlights] = useState<Set<Square>>(() => new Set());
 
   const flightFrom = flying ? squareToPercent(flying.from) : null;
   const flightTo = flying ? squareToPercent(flying.to) : null;
 
-  /** Chess.com-style arrows work in show/replay (non-interactive) mode. */
+  /** Chess.com-style arrows / highlights in show/replay mode. */
   const arrowsEnabled = !interactive;
 
   const resolveSquare = useCallback((clientX: number, clientY: number) => {
@@ -108,15 +109,16 @@ export function Board({
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (!arrowsEnabled) return;
 
-      // Left click → clear arrows
+      // Left click → clear arrows + highlights
       if (event.button === 0) {
         setArrows([]);
+        setHighlights(new Set());
         setDraft(null);
         dragRef.current = null;
         return;
       }
 
-      // Right button drag → draw arrow
+      // Right button → highlight (click) or arrow (drag)
       if (event.button !== 2) return;
       const sq = resolveSquare(event.clientX, event.clientY);
       if (!sq) return;
@@ -156,8 +158,16 @@ export function Board({
         /* ignore */
       }
 
-      // Right-click without drag → ignore (left click clears)
-      if (!drag.moved || sq === drag.from) return;
+      // Right-click without drag → toggle square highlight
+      if (!drag.moved || sq === drag.from) {
+        setHighlights((prev) => {
+          const next = new Set(prev);
+          if (next.has(drag.from)) next.delete(drag.from);
+          else next.add(drag.from);
+          return next;
+        });
+        return;
+      }
 
       setArrows((prev) => toggleArrow(prev, { from: drag.from, to: sq }));
     },
@@ -210,6 +220,9 @@ export function Board({
             const showCaptureHint = isLegal && Boolean(piece);
             const isSpotlight = spotlight === square;
             const hideForFlight = Boolean(flying && flying.to === square);
+            const showFileCoord = rankIndex === DISPLAY_RANKS.length - 1;
+            const showRankCoord = fileIndex === 0;
+            const isHighlighted = highlights.has(square);
 
             return (
               <button
@@ -225,6 +238,7 @@ export function Board({
                   isLast ? "square--last" : "",
                   showCaptureHint ? "square--capture" : "",
                   isSpotlight ? "square--spotlight" : "",
+                  isHighlighted ? "square--highlight" : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -237,6 +251,16 @@ export function Board({
                     : square
                 }
               >
+                {showRankCoord ? (
+                  <span className="coord coord--rank" aria-hidden>
+                    {rank}
+                  </span>
+                ) : null}
+                {showFileCoord ? (
+                  <span className="coord coord--file" aria-hidden>
+                    {file}
+                  </span>
+                ) : null}
                 {isLegal && !piece ? <span className="legal-dot" /> : null}
                 {piece && !hideForFlight ? (
                   <span

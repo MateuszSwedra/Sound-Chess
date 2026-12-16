@@ -339,6 +339,10 @@ const REEL = {
   kaczka: { src: "/media/teledysk/kaczka.mp4", label: "kaczka" },
   subway: { src: "/media/teledysk/subway.mp4", label: "subway" },
   joker: { src: "/media/teledysk/joker.mp4", label: "joker" },
+  mentor: {
+    src: "/media/teledysk/szachowy-mentor.mp4",
+    label: "szachowy-mentor",
+  },
   maklowicz: { src: "/media/teledysk/maklowicz.mp4", label: "maklowicz" },
   maklowicz2: {
     src: "/media/teledysk/maklowicz-delfiny.mp4",
@@ -392,7 +396,7 @@ function pair(
  * Fixed spectacle reel sequence (no random rotation):
  * 1. Baba        → subway | kaczka
  * 2. Siebie (1/2) → makłowicz | makłowicz delfiny
- * 3. Siebie (2/2) → subway | joker
+ * 3. Siebie (2/2) → szachowy mentor | joker
  * 4. COCO         → boxdel coco | boxdel coco
  */
 export function reelsForBeat(ply: number): ShowReel[] {
@@ -416,5 +420,5 @@ export function reelsForBeat(ply: number): ShowReel[] {
     return pair(REEL.maklowicz, REEL.maklowicz2);
   }
 
-  return pair(REEL.subway, REEL.joker);
+  return pair(REEL.mentor, REEL.joker);
 }
