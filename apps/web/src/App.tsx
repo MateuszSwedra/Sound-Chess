@@ -8,7 +8,6 @@ import {
 } from "./audio/sonicClient";
 import {
   CUSTOM_CAPTURE_PIECES,
-  KNIGHT_THEME_SCRIPT_INDEX,
   PORTRAITS,
   REEL_VIDEOS,
   SPECTACLE_AFTER_PLY,
@@ -49,6 +48,7 @@ export default function App() {
   const flightTimerRef = useRef<number | null>(null);
   const reelRefs = useRef<(HTMLVideoElement | null)[]>([]);
   const spectacleRef = useRef(false);
+  const knightThemePlayedRef = useRef(false);
 
   const triggerFlash = useCallback((kind: "capture" | "check" | "mate") => {
     if (flashTimerRef.current !== null) {
@@ -83,7 +83,14 @@ export default function App() {
 
     const materialsOn = spectacleRef.current;
 
-    if (event.scriptIndex === KNIGHT_THEME_SCRIPT_INDEX) {
+    // Koń Rafał — first time Black lands a knight on e2 (19… Ne2+)
+    if (
+      !knightThemePlayedRef.current &&
+      event.color === "b" &&
+      event.piece === "n" &&
+      event.to === "e2"
+    ) {
+      knightThemePlayedRef.current = true;
       showMedia.playKnightTheme();
     }
 
@@ -184,11 +191,18 @@ export default function App() {
   const game = useGame({ onAudio: handleAudio, onVisual: handleVisual });
 
   useEffect(() => {
-    if (game.ply >= SPECTACLE_AFTER_PLY && !spectacleRef.current) {
+    if (game.ply < SPECTACLE_AFTER_PLY) return;
+
+    if (!spectacleRef.current) {
       spectacleRef.current = true;
       setSpectacle(true);
+      // Stop Sonic Pi river bed before remixes
+      sonicClient.send("/chess/spectacle", [1]);
       showMedia.enterSpectacle();
     }
+
+    // Equal thirds: Call Me Maybe → Siebie zapytasz → Szklanki
+    showMedia.syncRemixForPly(game.ply);
   }, [game.ply]);
 
   const spotlight =
@@ -208,6 +222,18 @@ export default function App() {
   const winner =
     game.status === "checkmate" ? (game.turn === "w" ? "b" : "w") : null;
 
+  // Finale: remix out → river bed back in Sonic Pi
+  useEffect(() => {
+    if (!finaleKind) return;
+
+    showMedia.fadeOutRemix(2400);
+    const riverTimer = window.setTimeout(() => {
+      sonicClient.send("/chess/river", [1]);
+    }, 900);
+
+    return () => window.clearTimeout(riverTimer);
+  }, [finaleKind]);
+
   const startShow = useCallback(() => {
     setCurtain(false);
     showMedia.arm();
@@ -216,6 +242,7 @@ export default function App() {
 
   const resetShow = useCallback(() => {
     spectacleRef.current = false;
+    knightThemePlayedRef.current = false;
     setSpectacle(false);
     showMedia.stop();
     game.reset();
@@ -330,18 +357,6 @@ export default function App() {
         </div>
       ) : (
         <>
-          {!spectacle ? (
-            <aside className="match-card" aria-label="Informacje o partii">
-              <p className="match-card-kicker">Partia stulecia</p>
-              <p className="match-card-players">
-                <span>Donald Byrne</span>
-                <span className="match-card-vs">vs</span>
-                <span>Robert James Fischer</span>
-              </p>
-              <p className="match-card-meta">New York · 1956</p>
-            </aside>
-          ) : null}
-
           <aside className="reel-rail" aria-hidden={!spectacle}>
             {PORTRAITS.map((portrait) => (
               <figure
@@ -403,6 +418,14 @@ export default function App() {
                     ? "SZACH"
                     : showTurnLabel(game.turn)}
               </span>
+              {!spectacle ? (
+                <div className="turn-match" aria-label="Informacje o partii">
+                  <span className="turn-match-kicker">Partia stulecia</span>
+                  <span className="turn-match-line">
+                    Byrne vs Fischer · New York 1956
+                  </span>
+                </div>
+              ) : null}
             </div>
             <button
               type="button"

@@ -5,18 +5,26 @@
   --accent: #c45c26;
   --panel: rgba(28, 23, 18, 0.78);
   --glow: rgba(255, 214, 160, 0.22);
+  /* Header budget: banner + match line must leave room for the board */
+  --showbar-h: 5.75rem;
+  --stage-pad-y: 1rem;
   /* +20% vs previous size; height still follows 9:16 */
   --reel-w: min(
     26.4vw,
     288px,
-    calc((100svh - 5.5rem) * 9 / 16),
+    calc((100svh - var(--showbar-h)) * 9 / 16),
     calc(86.4svh * 9 / 16)
   );
-  --board-w: min(92svh, 1040px, calc(100vw - 2 * var(--reel-w) - 2rem));
+  --board-w: min(
+    calc(100svh - var(--showbar-h) - var(--stage-pad-y)),
+    1040px,
+    calc(100vw - 2 * var(--reel-w) - 2rem)
+  );
   --gutter: calc((100vw - var(--board-w)) / 2);
-  min-height: 100svh;
+  height: 100svh;
+  max-height: 100svh;
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
   color: var(--cream);
   position: relative;
   overflow: hidden;
@@ -112,67 +120,18 @@
   font-size: 0.68rem;
 }
 
-.match-card {
-  position: absolute;
-  left: 50%;
-  top: 4.1rem;
-  transform: translateX(-50%);
-  z-index: 3;
-  width: min(70vw, 420px);
-  pointer-events: none;
-  text-align: center;
-}
-
-.match-card-kicker {
-  margin: 0 0 0.35rem;
-  font-family: "Fraunces", Georgia, serif;
-  font-size: clamp(1.05rem, 2.2vw, 1.45rem);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: 1.15;
-  color: #f0d7b0;
-  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
-}
-
-.match-card-players {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: baseline;
-  gap: 0.35rem 0.55rem;
-  font-family: "IBM Plex Sans", sans-serif;
-  font-size: clamp(0.72rem, 1.3vw, 0.9rem);
-  line-height: 1.35;
-  color: rgba(243, 230, 210, 0.88);
-}
-
-.match-card-vs {
-  opacity: 0.45;
-  font-size: 0.72em;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-.match-card-meta {
-  margin: 0.35rem 0 0;
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  opacity: 0.5;
-}
-
 .app--classic {
-  --board-w: min(92svh, 1040px, calc(100vw - min(22vw, 220px) * 2 - 2rem));
+  --board-w: min(
+    calc(100svh - var(--showbar-h) - var(--stage-pad-y)),
+    1040px,
+    calc(100vw - min(22vw, 220px) * 2 - 2rem)
+  );
   --gutter: calc((100vw - var(--board-w)) / 2);
 }
 
 .app--classic .stage--show {
   padding-left: max(1rem, var(--gutter));
   padding-right: max(1rem, var(--gutter));
-}
-
-.app--spectacle .match-card {
-  display: none;
 }
 
 .reel-rail {
@@ -280,8 +239,9 @@
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  padding: 0.75rem 1.25rem 0.25rem;
-  gap: 1rem;
+  padding: 0.45rem 1.25rem 0.35rem;
+  gap: 0.75rem;
+  min-height: 0;
 }
 
 .show-brand {
@@ -301,10 +261,10 @@
 
 .turn-banner {
   justify-self: center;
-  min-width: min(70vw, 420px);
+  min-width: min(68vw, 400px);
   text-align: center;
-  padding: 0.55rem 1.6rem;
-  border-radius: 999px;
+  padding: 0.35rem 1.35rem 0.4rem;
+  border-radius: 18px;
   background: rgba(20, 16, 12, 0.72);
   border: 1px solid rgba(243, 230, 210, 0.12);
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
@@ -333,10 +293,38 @@
 }
 
 .turn-label {
+  display: block;
   font-family: "Fraunces", Georgia, serif;
   font-weight: 700;
-  font-size: clamp(1.5rem, 4vw, 2.4rem);
+  font-size: clamp(1.25rem, 3.2vw, 2rem);
   letter-spacing: 0.14em;
+  line-height: 1.05;
+}
+
+.turn-match {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0.25rem 0.55rem;
+  margin-top: 0.18rem;
+  padding-top: 0.18rem;
+  border-top: 1px solid rgba(243, 230, 210, 0.12);
+}
+
+.turn-match-kicker {
+  font-family: "Fraunces", Georgia, serif;
+  font-size: clamp(0.72rem, 1.3vw, 0.9rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #f0d7b0;
+}
+
+.turn-match-line {
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: clamp(0.62rem, 1.1vw, 0.75rem);
+  letter-spacing: 0.04em;
+  color: rgba(243, 230, 210, 0.72);
 }
 
 .ghost-reset {
@@ -360,17 +348,19 @@
 .stage {
   display: grid;
   place-items: center;
-  padding: 0.5rem 1rem 1.5rem;
+  padding: 0.35rem 1rem 0.65rem;
   min-height: 0;
+  overflow: hidden;
 }
 
 .stage--show {
   position: relative;
-  padding: 0.25rem max(1rem, var(--gutter)) 1.25rem;
+  padding: 0.15rem max(1rem, var(--gutter)) 0.65rem;
 }
 
 .board-stage {
-  width: var(--board-w);
+  width: min(var(--board-w), 100%);
+  max-height: 100%;
   aspect-ratio: 1;
   perspective: 1200px;
 }
@@ -885,13 +875,18 @@
   }
 
   .app {
+    --showbar-h: 5.25rem;
     --reel-w: min(
       28.8vw,
       144px,
-      calc((100svh - 5rem) * 9 / 16),
+      calc((100svh - var(--showbar-h)) * 9 / 16),
       calc(69.6svh * 9 / 16)
     );
-    --board-w: min(92svh, 1040px, calc(100vw - 2 * var(--reel-w) - 1.25rem));
+    --board-w: min(
+      calc(100svh - var(--showbar-h) - var(--stage-pad-y)),
+      1040px,
+      calc(100vw - 2 * var(--reel-w) - 1.25rem)
+    );
     --gutter: calc((100vw - var(--board-w)) / 2);
   }
 
