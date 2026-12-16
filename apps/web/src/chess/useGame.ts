@@ -5,6 +5,8 @@ import pgnText from "./game.pgn?raw";
 
 /** Sound fires this many ms before the board / FX update. */
 export const AUDIO_LEAD_MS = 140;
+/** Extra lead before the mating move lands on the board. */
+export const MATE_AUDIO_LEAD_MS = 420;
 
 function deriveStatus(game: Chess): GameStatus {
   if (game.isCheckmate()) return "checkmate";
@@ -107,6 +109,8 @@ export function useGame(handlers: MoveHandlers = {}) {
     busyRef.current = true;
     handlersRef.current.onAudio?.(event);
 
+    const leadMs = event.isCheckmate ? MATE_AUDIO_LEAD_MS : AUDIO_LEAD_MS;
+
     clearLeadTimer();
     leadTimerRef.current = window.setTimeout(() => {
       leadTimerRef.current = null;
@@ -125,8 +129,15 @@ export function useGame(handlers: MoveHandlers = {}) {
       setLastMove({ from: result.from, to: result.to });
       sync();
       handlersRef.current.onVisual?.(event);
-      busyRef.current = false;
-    }, AUDIO_LEAD_MS);
+      // Stay busy through mate slow-mo so spacebar can't skip the beat
+      if (event.isCheckmate) {
+        window.setTimeout(() => {
+          busyRef.current = false;
+        }, 2000);
+      } else {
+        busyRef.current = false;
+      }
+    }, leadMs);
 
     return true;
   }, [clearLeadTimer, game, sync]);

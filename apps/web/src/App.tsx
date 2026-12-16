@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   colorCode,
   pieceCode,
@@ -9,14 +16,18 @@ import {
 import {
   CUSTOM_CAPTURE_PIECES,
   PORTRAITS,
-  REEL_VIDEOS,
   SPECTACLE_AFTER_PLY,
+  reelsForBeat,
   showMedia,
 } from "./audio/showMedia";
 import { Board, type FlyingPiece } from "./chess/Board";
-import { findKingSquare } from "./chess/geometry";
+import { findKingSquare, squareToPercent } from "./chess/geometry";
 import { useGame } from "./chess/useGame";
 import type { MoveEvent } from "./chess/types";
+import {
+  cinematicAfterMove,
+  type CinematicState,
+} from "./fx/cinematic";
 import { Finale } from "./fx/Finale";
 import type { NoteBurst } from "./fx/NoteParticles";
 import { SanBurst } from "./fx/SanBurst";
@@ -41,14 +52,24 @@ export default function App() {
   }>({ san: "", tone: "move", token: 0 });
   const [curtain, setCurtain] = useState(true);
   const [spectacle, setSpectacle] = useState(false);
+  const [cinematic, setCinematic] = useState<CinematicState | null>(null);
+  const [finaleReady, setFinaleReady] = useState(false);
 
   const burstIdRef = useRef(0);
   const flightIdRef = useRef(0);
   const flashTimerRef = useRef<number | null>(null);
   const flightTimerRef = useRef<number | null>(null);
+  const cinematicTimerRef = useRef<number | null>(null);
+  const finaleTimerRef = useRef<number | null>(null);
+
+  const MATE_FLIGHT_MS = 1800;
+  const MATE_FINALE_DELAY_MS = 2200;
   const reelRefs = useRef<(HTMLVideoElement | null)[]>([]);
   const spectacleRef = useRef(false);
   const knightThemePlayedRef = useRef(false);
+  const knightSeriesRef = useRef({ used: false });
+  const cinematicRef = useRef<CinematicState | null>(null);
+  cinematicRef.current = cinematic;
 
   const triggerFlash = useCallback((kind: "capture" | "check" | "mate") => {
     if (flashTimerRef.current !== null) {
@@ -60,7 +81,7 @@ export default function App() {
         setBoardFlash(null);
         flashTimerRef.current = null;
       },
-      kind === "mate" ? 1400 : kind === "check" ? 850 : 600,
+      kind === "mate" ? 2000 : kind === "check" ? 850 : 600,
     );
   }, []);
 
@@ -131,6 +152,32 @@ export default function App() {
     }
   }, []);
 
+  const applyCinematic = useCallback((event: MoveEvent) => {
+    const { next, holdMs } = cinematicAfterMove(
+      event,
+      cinematicRef.current,
+      knightSeriesRef.current,
+    );
+
+    const replaceTimer =
+      next === null || (holdMs !== null && holdMs > 0);
+
+    if (replaceTimer && cinematicTimerRef.current !== null) {
+      window.clearTimeout(cinematicTimerRef.current);
+      cinematicTimerRef.current = null;
+    }
+
+    setCinematic(next);
+
+    if (holdMs !== null && holdMs > 0) {
+      const mode = next?.mode;
+      cinematicTimerRef.current = window.setTimeout(() => {
+        setCinematic((cur) => (cur?.mode === mode ? null : cur));
+        cinematicTimerRef.current = null;
+      }, holdMs);
+    }
+  }, []);
+
   const handleVisual = useCallback(
     (event: MoveEvent) => {
       burstIdRef.current += 1;
@@ -155,17 +202,25 @@ export default function App() {
       if (flightTimerRef.current !== null) {
         window.clearTimeout(flightTimerRef.current);
       }
+
+      const flightMs = event.isCheckmate
+        ? MATE_FLIGHT_MS
+        : event.isCapture || event.isCheck
+          ? 520
+          : 420;
+
       setFlying({
         id: flightId,
         from: event.from,
         to: event.to,
         color: event.color,
         piece: event.promotion ?? event.piece,
+        slow: event.isCheckmate,
       });
       flightTimerRef.current = window.setTimeout(() => {
         setFlying(null);
         flightTimerRef.current = null;
-      }, event.isCapture || event.isCheck ? 520 : 420);
+      }, flightMs);
 
       const tone: "move" | "capture" | "check" | "mate" = event.isCheckmate
         ? "mate"
@@ -181,11 +236,24 @@ export default function App() {
         token: prev.token + 1,
       }));
 
-      if (event.isCheckmate) triggerFlash("mate");
-      else if (event.isCheck) triggerFlash("check");
+      applyCinematic(event);
+
+      if (event.isCheckmate) {
+        // Cut Leosia / remix immediately — only Sonic Pi from here
+        showMedia.killRemix();
+        setFinaleReady(false);
+        if (finaleTimerRef.current !== null) {
+          window.clearTimeout(finaleTimerRef.current);
+        }
+        finaleTimerRef.current = window.setTimeout(() => {
+          setFinaleReady(true);
+          finaleTimerRef.current = null;
+        }, MATE_FINALE_DELAY_MS);
+        triggerFlash("mate");
+      } else if (event.isCheck) triggerFlash("check");
       else if (event.isCapture) triggerFlash("capture");
     },
-    [triggerFlash],
+    [applyCinematic, triggerFlash],
   );
 
   const game = useGame({ onAudio: handleAudio, onVisual: handleVisual });
@@ -201,14 +269,23 @@ export default function App() {
       showMedia.enterSpectacle();
     }
 
-    // Equal thirds: Call Me Maybe → Siebie zapytasz → Szklanki
+    // Equal thirds: Baba na rowerze → Siebie zapytasz → MGNG COCO
     showMedia.syncRemixForPly(game.ply);
   }, [game.ply]);
 
-  const spotlight =
+  const kingSpot =
     game.status === "check" || game.status === "checkmate"
       ? findKingSquare(game.board, game.turn)
       : null;
+  const spotlight = kingSpot ?? cinematic?.spot ?? null;
+
+  const zoomOrigin = cinematic ? squareToPercent(cinematic.focus) : null;
+
+  // Side screens off during cinematic zoom; otherwise rotate teledyski
+  const activeReels = useMemo(() => {
+    if (!spectacle || cinematic) return null;
+    return reelsForBeat(game.ply);
+  }, [spectacle, cinematic, game.ply]);
 
   const finaleKind =
     game.status === "checkmate"
@@ -219,20 +296,22 @@ export default function App() {
           ? "draw"
           : null;
 
+  const showFinale =
+    finaleKind !== null &&
+    (finaleKind !== "mate" || finaleReady);
+
   const winner =
     game.status === "checkmate" ? (game.turn === "w" ? "b" : "w") : null;
 
-  // Finale: remix out → river bed back in Sonic Pi
+  // Finale card up → river bed only (remix already killed on mate)
   useEffect(() => {
-    if (!finaleKind) return;
+    if (!showFinale) return;
 
-    showMedia.fadeOutRemix(2400);
-    const riverTimer = window.setTimeout(() => {
-      sonicClient.send("/chess/river", [1]);
-    }, 900);
-
-    return () => window.clearTimeout(riverTimer);
-  }, [finaleKind]);
+    setCinematic(null);
+    knightSeriesRef.current.used = false;
+    showMedia.killRemix();
+    sonicClient.send("/chess/river", [1]);
+  }, [showFinale]);
 
   const startShow = useCallback(() => {
     setCurtain(false);
@@ -243,7 +322,18 @@ export default function App() {
   const resetShow = useCallback(() => {
     spectacleRef.current = false;
     knightThemePlayedRef.current = false;
+    knightSeriesRef.current.used = false;
+    if (cinematicTimerRef.current !== null) {
+      window.clearTimeout(cinematicTimerRef.current);
+      cinematicTimerRef.current = null;
+    }
     setSpectacle(false);
+    setCinematic(null);
+    setFinaleReady(false);
+    if (finaleTimerRef.current !== null) {
+      window.clearTimeout(finaleTimerRef.current);
+      finaleTimerRef.current = null;
+    }
     showMedia.stop();
     game.reset();
     setNoteBursts([]);
@@ -266,13 +356,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!spectacle) return;
+    if (!activeReels) return;
     for (const video of reelRefs.current) {
       if (!video) continue;
       video.muted = true;
       void video.play().catch(() => {});
     }
-  }, [spectacle]);
+  }, [activeReels]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -324,6 +414,12 @@ export default function App() {
       if (flightTimerRef.current !== null) {
         window.clearTimeout(flightTimerRef.current);
       }
+      if (cinematicTimerRef.current !== null) {
+        window.clearTimeout(cinematicTimerRef.current);
+      }
+      if (finaleTimerRef.current !== null) {
+        window.clearTimeout(finaleTimerRef.current);
+      }
     };
   }, []);
 
@@ -334,6 +430,7 @@ export default function App() {
         "app--show",
         curtain ? "app--curtain" : "",
         spectacle ? "app--spectacle" : "app--classic",
+        cinematic ? `app--cinematic app--cinematic-${cinematic.mode}` : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -357,12 +454,15 @@ export default function App() {
         </div>
       ) : (
         <>
-          <aside className="reel-rail" aria-hidden={!spectacle}>
+          <aside
+            className={`reel-rail ${cinematic ? "reel-rail--hidden" : ""}`}
+            aria-hidden={!spectacle || Boolean(cinematic)}
+          >
             {PORTRAITS.map((portrait) => (
               <figure
                 key={portrait.name}
                 className={`reel reel--portrait reel--${portrait.side} ${
-                  spectacle ? "reel--covered" : ""
+                  spectacle || cinematic ? "reel--covered" : ""
                 }`}
               >
                 <img
@@ -378,10 +478,10 @@ export default function App() {
                 </figcaption>
               </figure>
             ))}
-            {spectacle
-              ? REEL_VIDEOS.map((reel, index) => (
+            {activeReels
+              ? activeReels.map((reel, index) => (
                   <div
-                    key={reel.label}
+                    key={`${reel.label}-${reel.side}`}
                     className={`reel reel--video reel--${reel.side}`}
                   >
                     <video
@@ -437,7 +537,23 @@ export default function App() {
             </button>
           </header>
 
-          <main className="stage stage--show">
+          <main
+            className={[
+              "stage",
+              "stage--show",
+              cinematic ? `stage--cinematic stage--cinematic-${cinematic.mode}` : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            style={
+              zoomOrigin
+                ? ({
+                    "--zoom-x": `${zoomOrigin.left}%`,
+                    "--zoom-y": `${zoomOrigin.top}%`,
+                  } as CSSProperties)
+                : undefined
+            }
+          >
             <Board
               board={game.board}
               selected={game.selected}
@@ -460,7 +576,11 @@ export default function App() {
             />
           </main>
 
-          <Finale kind={finaleKind} winner={winner} onAgain={resetShow} />
+          <Finale
+            kind={showFinale ? finaleKind : null}
+            winner={winner}
+            onAgain={resetShow}
+          />
         </>
       )}
     </div>

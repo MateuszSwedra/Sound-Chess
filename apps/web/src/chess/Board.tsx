@@ -16,6 +16,8 @@ export type FlyingPiece = {
   to: Square;
   color: Color;
   piece: PieceSymbol;
+  /** Slow-mo flight (mating move). */
+  slow?: boolean;
 };
 
 type Props = {
@@ -139,7 +141,14 @@ export function Board({
         {flying && flightFrom && flightTo ? (
           <span
             key={flying.id}
-            className={`piece piece--flying piece--${flying.color}`}
+            className={[
+              "piece",
+              "piece--flying",
+              flying.slow ? "piece--flying-slow" : "",
+              `piece--${flying.color}`,
+            ]
+              .filter(Boolean)
+              .join(" ")}
             style={
               {
                 "--from-x": `${flightFrom.left}%`,
@@ -148,7 +157,6 @@ export function Board({
                 "--to-y": `${flightTo.top}%`,
               } as CSSProperties
             }
-
           >
             {PIECE_GLYPHS[`${flying.color}${flying.piece}` as PieceKey]}
           </span>

@@ -14,7 +14,7 @@ export function SanBurst({ san, tone, token }: Props) {
     if (!san || token === 0) return;
     setText(san);
     setVisible(true);
-    const hide = window.setTimeout(() => setVisible(false), tone === "mate" ? 2200 : 1100);
+    const hide = window.setTimeout(() => setVisible(false), tone === "mate" ? 2400 : 1100);
     return () => window.clearTimeout(hide);
   }, [san, tone, token]);
 

@@ -1,8 +1,12 @@
 const REMIXES = [
-  "/media/remixy/call-me-maybe.mp3",
-  "/media/remixy/siebie-zapytasz.mp3",
-  "/media/remixy/szklanki.mp3",
+  { src: "/media/remixy/baba-na-rowerze.mp3", startAt: 0 },
+  { src: "/media/remixy/siebie-zapytasz.mp3", startAt: 0 },
+  /** MGNG — COCO: drop in at 0:27 */
+  { src: "/media/remixy/coco.mp3", startAt: 27 },
 ] as const;
+
+/** Remix index that unlocks the Boxdel COCO teledysk. */
+export const COCO_REMIX_INDEX = 2;
 
 const SFX = {
   queen: "/media/sfx/queen-capture.mp3",
@@ -49,7 +53,7 @@ class ShowMedia {
     this.preloadRemixes();
   }
 
-  /** Phase 2: Call Me Maybe + material SFX enabled. */
+  /** Phase 2: remix bed + material SFX enabled. */
   enterSpectacle() {
     this.arm();
     this.spectacle = true;
@@ -58,7 +62,7 @@ class ShowMedia {
 
   /**
    * Keep remix aligned with ply — equal thirds after spectacle start.
-   * Call Me Maybe → Siebie zapytasz → Szklanki, with crossfade.
+   * Baba na rowerze → Siebie zapytasz → MGNG COCO, with crossfade.
    */
   syncRemixForPly(ply: number) {
     if (!this.spectacle) return;
@@ -67,11 +71,14 @@ class ShowMedia {
     this.crossfadeTo(next, false);
   }
 
+  currentRemixIndex() {
+    return this.remixIndex;
+  }
+
   /**
-   * End of party — fade remix out so Sonic Pi river can return.
-   * Leaves UI spectacle flags alone; stops further remix sync.
+   * End of party — kill browser remix completely (no quiet Leosia under river).
    */
-  fadeOutRemix(ms = 2200) {
+  killRemix() {
     this.spectacle = false;
     this.remixIndex = -1;
     this.clearFade();
@@ -80,30 +87,25 @@ class ShowMedia {
       this.duckTimer = null;
     }
 
-    const prev = this.remix;
-    const out = this.outgoing;
-    this.outgoing = null;
+    const tracks = [this.remix, this.outgoing];
     this.remix = null;
+    this.outgoing = null;
 
-    if (!prev && !out) return;
-
-    const startVol = prev?.volume ?? this.remixTargetVolume;
-    const steps = Math.max(10, Math.round(ms / 40));
-    let step = 0;
-
-    this.fadeTimer = window.setInterval(() => {
-      step += 1;
-      const t = Math.min(1, step / steps);
-      const curved = t * t * (3 - 2 * t);
-      const vol = startVol * (1 - curved);
-      if (prev) prev.volume = vol;
-      if (out) out.volume = Math.min(out.volume, vol);
-      if (step >= steps) {
-        this.clearFade();
-        if (prev) prev.pause();
-        if (out) out.pause();
+    for (const track of tracks) {
+      if (!track) continue;
+      try {
+        track.pause();
+        track.currentTime = 0;
+        track.volume = 0;
+      } catch {
+        /* ignore */
       }
-    }, 40);
+    }
+  }
+
+  /** @deprecated use killRemix — kept as alias */
+  fadeOutRemix(_ms = 2200) {
+    this.killRemix();
   }
 
   stop() {
@@ -166,8 +168,8 @@ class ShowMedia {
 
   private preloadRemixes() {
     if (this.remixPreload.length === REMIXES.length) return;
-    this.remixPreload = REMIXES.map((src) => {
-      const audio = new Audio(src);
+    this.remixPreload = REMIXES.map((track) => {
+      const audio = new Audio(track.src);
       audio.preload = "auto";
       audio.load();
       return audio;
@@ -267,19 +269,41 @@ class ShowMedia {
       this.outgoing = null;
     }
 
+    const track = REMIXES[index];
+    const startAt = track.startAt;
     const prev = this.remix;
-    const next = new Audio(REMIXES[index]);
-    next.loop = true;
+    const next = new Audio(track.src);
     next.volume = 0;
     this.outgoing = prev;
     this.remix = next;
     this.remixIndex = index;
+
+    const seekStart = () => {
+      try {
+        next.currentTime = startAt;
+      } catch {
+        /* ignore */
+      }
+    };
+
+    if (startAt > 0) {
+      next.loop = false;
+      next.addEventListener("loadedmetadata", seekStart, { once: true });
+      next.addEventListener("ended", () => {
+        if (this.remix !== next) return;
+        seekStart();
+        void next.play().catch(() => {});
+      });
+    } else {
+      next.loop = true;
+    }
 
     const target = this.remixTargetVolume;
     const ms = fromSilence ? 900 : CROSSFADE_MS;
     const steps = Math.max(10, Math.round(ms / 40));
     let step = 0;
 
+    seekStart();
     void next.play().catch(() => {});
 
     this.fadeTimer = window.setInterval(() => {
@@ -311,9 +335,25 @@ class ShowMedia {
 
 export const showMedia = new ShowMedia();
 
+const REEL = {
+  kaczka: { src: "/media/teledysk/kaczka.mp4", label: "kaczka" },
+  subway: { src: "/media/teledysk/subway.mp4", label: "subway" },
+  joker: { src: "/media/teledysk/joker.mp4", label: "joker" },
+  maklowicz: { src: "/media/teledysk/maklowicz.mp4", label: "maklowicz" },
+  maklowicz2: {
+    src: "/media/teledysk/maklowicz-delfiny.mp4",
+    label: "maklowicz-delfiny",
+  },
+  boxdel: { src: "/media/teledysk/boxdel-coco.mp4", label: "boxdel-coco" },
+} as const;
+
+/** @deprecated kept for any stray imports */
 export const REEL_VIDEOS = [
-  { src: "/media/teledysk/kaczka.mp4", label: "kaczka", side: "left" as const },
-  { src: "/media/teledysk/subway.mp4", label: "subway", side: "right" as const },
+  REEL.kaczka,
+  REEL.subway,
+  REEL.joker,
+  REEL.maklowicz,
+  REEL.maklowicz2,
 ] as const;
 
 export const PORTRAITS = [
@@ -330,3 +370,51 @@ export const PORTRAITS = [
     side: "right" as const,
   },
 ] as const;
+
+export type ShowReel = {
+  kind: "video";
+  src: string;
+  label: string;
+  side: "left" | "right";
+};
+
+function pair(
+  left: { src: string; label: string },
+  right: { src: string; label: string },
+): ShowReel[] {
+  return [
+    { kind: "video", src: left.src, label: left.label, side: "left" },
+    { kind: "video", src: right.src, label: right.label, side: "right" },
+  ];
+}
+
+/**
+ * Fixed spectacle reel sequence (no random rotation):
+ * 1. Baba        → subway | kaczka
+ * 2. Siebie (1/2) → makłowicz | makłowicz delfiny
+ * 3. Siebie (2/2) → subway | joker
+ * 4. COCO         → boxdel coco | boxdel coco
+ */
+export function reelsForBeat(ply: number): ShowReel[] {
+  const remix = remixIndexForPly(ply);
+
+  if (remix === COCO_REMIX_INDEX) {
+    return pair(REEL.boxdel, REEL.boxdel);
+  }
+
+  if (remix === 0) {
+    return pair(REEL.subway, REEL.kaczka);
+  }
+
+  // remix 1 (Siebie zapytasz): split the third in half
+  const span = Math.max(1, GAME_PLY_COUNT - SPECTACLE_AFTER_PLY);
+  const third = span / REMIXES.length;
+  const siebieStart = SPECTACLE_AFTER_PLY + third;
+  const siebieMid = siebieStart + third / 2;
+
+  if (ply < siebieMid) {
+    return pair(REEL.maklowicz, REEL.maklowicz2);
+  }
+
+  return pair(REEL.subway, REEL.joker);
+}
