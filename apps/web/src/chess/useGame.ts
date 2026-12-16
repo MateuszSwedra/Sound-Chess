@@ -3,10 +3,9 @@ import { Chess, type Move, type Square } from "chess.js";
 import type { GameStatus, MoveEvent } from "./types";
 import pgnText from "./game.pgn?raw";
 
-/** Sound fires this many ms before the board / FX update. */
-export const AUDIO_LEAD_MS = 140;
-/** Extra lead before the mating move lands on the board. */
-export const MATE_AUDIO_LEAD_MS = 420;
+/** 0 = board reacts with browser hits on Space. */
+export const AUDIO_LEAD_MS = 0;
+export const MATE_AUDIO_LEAD_MS = 0;
 
 function deriveStatus(game: Chess): GameStatus {
   if (game.isCheckmate()) return "checkmate";
@@ -111,8 +110,7 @@ export function useGame(handlers: MoveHandlers = {}) {
 
     const leadMs = event.isCheckmate ? MATE_AUDIO_LEAD_MS : AUDIO_LEAD_MS;
 
-    clearLeadTimer();
-    leadTimerRef.current = window.setTimeout(() => {
+    const applyVisual = () => {
       leadTimerRef.current = null;
       try {
         game.move({
@@ -129,7 +127,6 @@ export function useGame(handlers: MoveHandlers = {}) {
       setLastMove({ from: result.from, to: result.to });
       sync();
       handlersRef.current.onVisual?.(event);
-      // Stay busy through mate slow-mo so spacebar can't skip the beat
       if (event.isCheckmate) {
         window.setTimeout(() => {
           busyRef.current = false;
@@ -137,7 +134,14 @@ export function useGame(handlers: MoveHandlers = {}) {
       } else {
         busyRef.current = false;
       }
-    }, leadMs);
+    };
+
+    clearLeadTimer();
+    if (leadMs <= 0) {
+      applyVisual();
+    } else {
+      leadTimerRef.current = window.setTimeout(applyVisual, leadMs);
+    }
 
     return true;
   }, [clearLeadTimer, game, sync]);

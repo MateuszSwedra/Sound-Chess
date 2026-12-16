@@ -62,7 +62,7 @@ define :bg_on? do
 end
 
 # Quiet RH melody note
-define :river_mel do |note, dur, amp = 0.22|
+define :river_mel do |note, dur, amp = 0.15|
   return false unless bg_on?
   synth :piano, note: note, amp: amp, attack: 0.02, release: dur * 2.4, pan: 0.18
   sleep dur
@@ -70,7 +70,7 @@ define :river_mel do |note, dur, amp = 0.22|
 end
 
 # One bar of flowing LH broken chords (runs in its own thread)
-define :river_lh_bar do |pattern, step = 0.38, amp = 0.11|
+define :river_lh_bar do |pattern, step = 0.38, amp = 0.075|
   pattern.each do |n|
     return unless bg_on?
     synth :piano, note: n, amp: amp, attack: 0.01, release: step * 2.8, pan: -0.28
@@ -80,7 +80,7 @@ define :river_lh_bar do |pattern, step = 0.38, amp = 0.11|
 end
 
 # Soft pad chord under a section
-define :river_pad_hit do |notes, amp = 0.045|
+define :river_pad_hit do |notes, amp = 0.03|
   return unless bg_on?
   notes.each do |n|
     synth :hollow, note: n, amp: amp, attack: 1.2, release: 6.0, cutoff: 78, pan: 0
@@ -108,88 +108,88 @@ define :play_river_melody do
     with_fx :lpf, cutoff: 102 do
       # Intro — melody rests, LH/pad already flowing
       set :river_lh, :a
-      river_pad_hit([:a3, :cs4, :e4], 0.035)
+      river_pad_hit([:a3, :cs4, :e4], 0.024)
       sleep h * 2
       return unless bg_on?
 
       # Section A
       set :river_lh, :a
-      river_pad_hit([:a2, :e3, :a3], 0.03)
+      river_pad_hit([:a2, :e3, :a3], 0.022)
       [
         [:cs5, q], [:e5, q], [:a5, h],
         [:gs5, q], [:fs5, q], [:e5, h],
         [:fs5, q], [:e5, step], [:d5, step], [:cs5, h],
         [:b4, q], [:cs5, q], [:a4, h]
       ].each do |n, d|
-        return unless river_mel(n, d, 0.2)
+        return unless river_mel(n, d, 0.14)
       end
 
       # Section A′
       set :river_lh, :d
-      river_pad_hit([:d3, :fs3, :a3], 0.03)
+      river_pad_hit([:d3, :fs3, :a3], 0.022)
       [
         [:fs5, q], [:a5, q], [:d6, h],
         [:cs6, q], [:b5, q], [:a5, h]
       ].each do |n, d|
-        return unless river_mel(n, d, 0.19)
+        return unless river_mel(n, d, 0.135)
       end
       set :river_lh, :a
       [
         [:b5, q], [:a5, step], [:gs5, step], [:a5, h],
         [:e5, q], [:fs5, q], [:cs5, h]
       ].each do |n, d|
-        return unless river_mel(n, d, 0.19)
+        return unless river_mel(n, d, 0.135)
       end
 
       # Section B
       set :river_lh, :e
-      river_pad_hit([:e3, :gs3, :b3], 0.032)
+      river_pad_hit([:e3, :gs3, :b3], 0.022)
       [
         [:gs4, q], [:b4, q], [:e5, h],
         [:ds5, q], [:cs5, q], [:b4, h]
       ].each do |n, d|
-        return unless river_mel(n, d, 0.18)
+        return unless river_mel(n, d, 0.13)
       end
       set :river_lh, :b
       [
         [:cs5, q], [:b4, step], [:a4, step], [:gs4, h],
         [:fs4, q], [:gs4, q], [:e4, h]
       ].each do |n, d|
-        return unless river_mel(n, d, 0.18)
+        return unless river_mel(n, d, 0.13)
       end
 
       # Bridge
       set :river_lh, :fs
-      river_pad_hit([:fs2, :cs3, :a3], 0.032)
+      river_pad_hit([:fs2, :cs3, :a3], 0.022)
       [
         [:a4, h], [:cs5, q], [:e5, q],
         [:fs5, h], [:e5, q], [:d5, q]
       ].each do |n, d|
-        return unless river_mel(n, d, 0.175)
+        return unless river_mel(n, d, 0.125)
       end
       set :river_lh, :d
       [
         [:cs5, h], [:b4, q], [:a4, q],
         [:gs4, h], [:a4, h]
       ].each do |n, d|
-        return unless river_mel(n, d, 0.175)
+        return unless river_mel(n, d, 0.125)
       end
 
       # Return A
       set :river_lh, :a2
-      river_pad_hit([:a2, :e3, :cs4, :e4], 0.036)
+      river_pad_hit([:a2, :e3, :cs4, :e4], 0.026)
       [
         [:cs5, q], [:e5, q], [:a5, h],
         [:b5, q], [:a5, q], [:gs5, h],
         [:a5, q], [:fs5, step], [:e5, step], [:cs5, h],
         [:d5, q], [:e5, q], [:a4, h]
       ].each do |n, d|
-        return unless river_mel(n, d, 0.2)
+        return unless river_mel(n, d, 0.14)
       end
 
       return unless bg_on?
-      synth :piano, note: :cs5, amp: 0.1, attack: 0.06, release: 2.8, pan: 0.2
-      synth :piano, note: :e5, amp: 0.08, attack: 0.06, release: 2.8, pan: 0.05
+      synth :piano, note: :cs5, amp: 0.07, attack: 0.06, release: 2.8, pan: 0.2
+      synth :piano, note: :e5, amp: 0.055, attack: 0.06, release: 2.8, pan: 0.05
       sleep h
       sleep q
       set :river_lh, :a
@@ -326,7 +326,7 @@ end
 live_loop :river_left_hand do
   if bg_on?
     with_fx :reverb, room: 0.75, mix: 0.35 do
-      river_lh_bar(river_lh_pattern, 0.38, 0.095)
+      river_lh_bar(river_lh_pattern, 0.38, 0.068)
     end
   else
     sleep 0.5
@@ -346,9 +346,9 @@ end
 live_loop :river_atmosphere do
   if bg_on?
     with_fx :reverb, room: 0.92, mix: 0.6 do
-      synth :prophet, note: :a2, amp: 0.022, attack: 2.8, release: 8.0, cutoff: 58
-      synth :hollow, note: :e3, amp: 0.018, attack: 3.0, release: 8.0, cutoff: 68
-      synth :hollow, note: :cs4, amp: 0.012, attack: 3.2, release: 7.5, cutoff: 72
+      synth :prophet, note: :a2, amp: 0.015, attack: 2.8, release: 8.0, cutoff: 58
+      synth :hollow, note: :e3, amp: 0.012, attack: 3.0, release: 8.0, cutoff: 68
+      synth :hollow, note: :cs4, amp: 0.008, attack: 3.2, release: 7.5, cutoff: 72
     end
     sleep 7
   else

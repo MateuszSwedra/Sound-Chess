@@ -36,7 +36,7 @@ class ShowMedia {
   private remix: HTMLAudioElement | null = null;
   private outgoing: HTMLAudioElement | null = null;
   private remixIndex = -1;
-  private remixTargetVolume = 0.42;
+  private remixTargetVolume = 0.28;
   private spectacle = false;
   private queenSfx: HTMLAudioElement | null = null;
   private knightSfx: HTMLAudioElement | null = null;
@@ -134,20 +134,20 @@ class ShowMedia {
     if (!this.spectacle) return;
     if (captured === "q") {
       this.duckBackground(0.08, 1800);
-      if (!this.playBuffered(this.queenBuffer, 1.15)) {
-        this.playPreloaded(this.queenSfx, 0.55, false);
+      if (!this.playBuffered(this.queenBuffer, 0.72)) {
+        this.playPreloaded(this.queenSfx, 0.34, false);
       }
       return;
     }
     if (captured === "n") {
-      this.playPreloaded(this.knightSfx, 0.18, false);
+      this.playPreloaded(this.knightSfx, 0.12, false);
     }
   }
 
-  /** Cue for move 31 Nf3 — Koń Rafał theme. */
+  /** Cue for first …Ne2+ — Koń Rafał theme. */
   playKnightTheme() {
-    this.duckBackground(0.14, 2800);
-    this.playPreloaded(this.knightSfx, 0.38, false);
+    this.duckBackground(0.1, 2800);
+    this.playPreloaded(this.knightSfx, 0.24, false);
   }
 
   private ensureAudioCtx() {

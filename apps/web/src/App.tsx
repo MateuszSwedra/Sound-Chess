@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { instantHits } from "./audio/instantHits";
 import {
   colorCode,
   pieceCode,
@@ -86,23 +87,33 @@ export default function App() {
   }, []);
 
   const handleAudio = useCallback((event: MoveEvent) => {
-    const intensity = event.isCheckmate
-      ? 3
-      : event.isCheck
-        ? 2
-        : event.isCapture
-          ? 1
-          : 0;
-    sonicClient.send("/chess/intensity", [intensity]);
-
-    const baseArgs = [
-      pieceCode(event.piece),
-      squareToMidi(event.from),
-      squareToMidi(event.to),
-      colorCode(event.color),
-    ];
-
+    const piece = pieceCode(event.piece);
+    const fromMidi = squareToMidi(event.from);
+    const toMidi = squareToMidi(event.to);
+    const color = colorCode(event.color);
     const materialsOn = spectacleRef.current;
+
+    // Instant browser hit on Space (louder than beds / HEHE / Koń Rafał)
+    if (event.isCastle) {
+      instantHits.playCastle(event.san.includes("O-O-O") ? 0 : 1, color);
+    } else if (event.isCapture) {
+      const captured = event.captured ?? "p";
+      const useCustom =
+        materialsOn && CUSTOM_CAPTURE_PIECES.has(captured);
+      if (useCustom) {
+        showMedia.playCaptureSfx(captured);
+      } else {
+        instantHits.playCapture(toMidi, piece, color);
+      }
+    } else {
+      instantHits.playMove(fromMidi, toMidi, piece, color);
+    }
+
+    if (event.isCheckmate) {
+      instantHits.playMate();
+    } else if (event.isCheck) {
+      instantHits.playCheck(color);
+    }
 
     // Koń Rafał — first time Black lands a knight on e2 (19… Ne2+)
     if (
@@ -115,41 +126,14 @@ export default function App() {
       showMedia.playKnightTheme();
     }
 
-    if (event.isCastle) {
-      sonicClient.send("/chess/castle", [
-        event.san.includes("O-O-O") ? 0 : 1,
-        colorCode(event.color),
-      ]);
-    } else if (event.isCapture) {
-      const captured = event.captured ?? "p";
-      const useCustom =
-        materialsOn && CUSTOM_CAPTURE_PIECES.has(captured);
-      if (!useCustom) {
-        sonicClient.send("/chess/capture", [
-          ...baseArgs,
-          pieceCode(captured),
-        ]);
-      }
-      if (materialsOn) {
-        showMedia.playCaptureSfx(captured);
-      }
-    } else {
-      sonicClient.send("/chess/move", baseArgs);
-    }
-
-    if (event.isPromotion && event.promotion) {
-      sonicClient.send("/chess/promote", [
-        pieceCode(event.promotion),
-        colorCode(event.color),
-        squareToMidi(event.to),
-      ]);
-    }
-
-    if (event.isCheckmate) {
-      sonicClient.send("/chess/mate", [colorCode(event.color)]);
-    } else if (event.isCheck) {
-      sonicClient.send("/chess/check", [colorCode(event.color)]);
-    }
+    const intensity = event.isCheckmate
+      ? 3
+      : event.isCheck
+        ? 2
+        : event.isCapture
+          ? 1
+          : 0;
+    sonicClient.send("/chess/intensity", [intensity]);
   }, []);
 
   const applyCinematic = useCallback((event: MoveEvent) => {
@@ -264,9 +248,10 @@ export default function App() {
     if (!spectacleRef.current) {
       spectacleRef.current = true;
       setSpectacle(true);
-      // Stop Sonic Pi river bed before remixes
+      // Stop Sonic Pi river bed before remixes; piece hits go “żwawe”
       sonicClient.send("/chess/spectacle", [1]);
       showMedia.enterSpectacle();
+      instantHits.setMode("spectacle");
     }
 
     // Equal thirds: Baba na rowerze → Siebie zapytasz → MGNG COCO
@@ -316,6 +301,8 @@ export default function App() {
   const startShow = useCallback(() => {
     setCurtain(false);
     showMedia.arm();
+    instantHits.arm();
+    instantHits.setMode("river");
     sonicClient.send("/chess/start", [1]);
   }, []);
 
@@ -341,6 +328,8 @@ export default function App() {
     setBoardFlash(null);
     setSanCue({ san: "", tone: "move", token: 0 });
     showMedia.arm();
+    instantHits.arm();
+    instantHits.setMode("river");
     sonicClient.send("/chess/start", [1]);
     sonicClient.send("/chess/intensity", [0]);
   }, [game]);
