@@ -45,12 +45,12 @@ type Props = {
 };
 
 const PIECE_HUE: Record<PieceSymbol, number> = {
-  p: 42,
-  n: 168,
-  b: 198,
-  r: 12,
-  q: 280,
-  k: 48,
+  p: 28,
+  n: 210,
+  b: 255,
+  r: 8,
+  q: 300,
+  k: 18,
 };
 
 const GLYPHS: Particle["glyph"][] = ["♩", "♪", "♫", "♬", "♭", "♯"];
@@ -66,14 +66,20 @@ function squareCenter(square: Square, size: number) {
 }
 
 function noteColor(color: Color, piece: PieceSymbol, capture: boolean) {
-  const hue = capture ? (PIECE_HUE[piece] + 20) % 360 : PIECE_HUE[piece];
-  const light = color === "w" ? 78 : 64;
-  const sat = capture ? 95 : 78;
+  const hue = capture ? (PIECE_HUE[piece] + 12) % 360 : PIECE_HUE[piece];
+  const light = capture
+    ? color === "w"
+      ? 68
+      : 56
+    : color === "w"
+      ? 72
+      : 58;
+  const sat = capture ? 78 : 62;
   return `hsl(${hue} ${sat}% ${light}%)`;
 }
 
 function checkColor(intense: boolean) {
-  return intense ? "hsl(8 95% 62%)" : "hsl(18 92% 58%)";
+  return intense ? "hsl(4 72% 52%)" : "hsl(12 68% 55%)";
 }
 
 export function NoteParticles({ bursts }: Props) {
@@ -121,7 +127,7 @@ export function NoteParticles({ bursts }: Props) {
           color: burst.isCheck || burst.isCheckmate
             ? checkColor(burst.isCheckmate)
             : noteColor(burst.color, burst.piece, burst.isCapture),
-          stroke: "rgba(255,255,255,0.55)",
+          stroke: "rgba(180,140,120,0.35)",
           glyph: GLYPHS[i % GLYPHS.length],
           startX: from.x + nx * offset * 0.25,
           startY: from.y + ny * offset * 0.25,
@@ -148,8 +154,8 @@ export function NoteParticles({ bursts }: Props) {
             rotation: 0,
             spin: 0,
             color: burst.isCheckmate
-              ? "hsla(8, 95%, 60%, 0.9)"
-              : "hsla(28, 95%, 62%, 0.85)",
+              ? "hsla(0, 70%, 38%, 0.85)"
+              : "hsla(15, 55%, 42%, 0.75)",
             radius: 8,
             grow: 140 + r * 55,
             lineWidth: 4 - r * 0.6,
@@ -175,7 +181,7 @@ export function NoteParticles({ bursts }: Props) {
             color: burst.isCheckmate
               ? checkColor(true)
               : noteColor(burst.color, burst.piece, true),
-            stroke: "rgba(255,245,220,0.7)",
+            stroke: "rgba(120,80,70,0.45)",
             glyph: GLYPHS[i % GLYPHS.length],
           });
         }
@@ -194,7 +200,7 @@ export function NoteParticles({ bursts }: Props) {
             size: 3 + Math.random() * 4,
             rotation: 0,
             spin: 0,
-            color: "hsla(45, 100%, 75%, 1)",
+            color: "hsla(12, 55%, 42%, 1)",
             glyph: "♪",
           });
         }
@@ -213,8 +219,8 @@ export function NoteParticles({ bursts }: Props) {
           rotation: 0,
           spin: 0,
           color: burst.isCheckmate
-            ? "rgba(220, 48, 36, 0.28)"
-            : "rgba(255, 92, 48, 0.2)",
+            ? "rgba(90, 12, 16, 0.42)"
+            : "rgba(110, 28, 24, 0.32)",
           grow: size * 0.15,
           glyph: "♯",
         });
@@ -233,7 +239,7 @@ export function NoteParticles({ bursts }: Props) {
             rotation: angle,
             spin: (Math.random() - 0.5) * 3,
             color: checkColor(burst.isCheckmate),
-            stroke: "rgba(255,200,180,0.8)",
+            stroke: "rgba(140,70,60,0.55)",
             glyph: GLYPHS[i % GLYPHS.length],
             startX: to.x,
             startY: to.y,

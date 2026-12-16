@@ -36,6 +36,7 @@ export default function App() {
 
   const burstIdRef = useRef(0);
   const flightIdRef = useRef(0);
+  const tensionRef = useRef(0);
   const flashTimerRef = useRef<number | null>(null);
   const flightTimerRef = useRef<number | null>(null);
 
@@ -55,15 +56,14 @@ export default function App() {
 
   const handleMove = useCallback(
     (event: MoveEvent) => {
-      // OSC first — don't wait on React paints
-      const intensity = event.isCheckmate
-        ? 3
-        : event.isCheck
-          ? 2
-          : event.isCapture
-            ? 1
-            : 0;
-      sonicClient.send("/chess/intensity", [intensity]);
+      // OSC first — tension only rises (builds gravity through the game)
+      let tension = tensionRef.current + 0.35;
+      if (event.isCapture) tension += 1.1;
+      if (event.isCheck) tension += 1.6;
+      if (event.isCheckmate) tension = 10;
+      tension = Math.min(10, tension);
+      tensionRef.current = tension;
+      sonicClient.send("/chess/intensity", [Math.round(tension)]);
 
       const baseArgs = [
         pieceCode(event.piece),
@@ -176,6 +176,8 @@ export default function App() {
 
   const startShow = useCallback(() => {
     setCurtain(false);
+    tensionRef.current = 0;
+    sonicClient.send("/chess/intensity", [0]);
     sonicClient.send("/chess/start", [1]);
   }, []);
 
@@ -185,6 +187,7 @@ export default function App() {
     setFlying(null);
     setBoardFlash(null);
     setSanCue({ san: "", tone: "move", token: 0 });
+    tensionRef.current = 0;
     sonicClient.send("/chess/start", [1]);
     sonicClient.send("/chess/intensity", [0]);
   }, [game]);
