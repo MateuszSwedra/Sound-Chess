@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useCallback, useRef, useState, type CSSProperties } from "react";
 import type { Color, Piece, PieceSymbol, Square } from "chess.js";
 import {
   DISPLAY_FILES,
@@ -9,6 +9,11 @@ import {
 } from "./types";
 import { squareToBoardIndex, squareToPercent } from "./geometry";
 import { NoteParticles, type NoteBurst } from "../fx/NoteParticles";
+import {
+  BoardArrows,
+  toggleArrow,
+  type BoardArrow,
+} from "./BoardArrows";
 
 export type FlyingPiece = {
   id: number;
@@ -52,6 +57,21 @@ function promotionChoices(color: Color) {
   }));
 }
 
+function squareFromPoint(
+  boardEl: HTMLElement,
+  clientX: number,
+  clientY: number,
+): Square | null {
+  const rect = boardEl.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const x = (clientX - rect.left) / rect.width;
+  const y = (clientY - rect.top) / rect.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  const fileIndex = Math.min(7, Math.max(0, Math.floor(x * 8)));
+  const rankIndex = Math.min(7, Math.max(0, Math.floor(y * 8)));
+  return `${DISPLAY_FILES[fileIndex]}${DISPLAY_RANKS[rankIndex]}` as Square;
+}
+
 export function Board({
   board,
   selected,
@@ -67,22 +87,115 @@ export function Board({
   onPromote,
   onCancelPromotion,
 }: Props) {
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ from: Square; moved: boolean } | null>(null);
+  const [arrows, setArrows] = useState<BoardArrow[]>([]);
+  const [draft, setDraft] = useState<BoardArrow | null>(null);
+
   const flightFrom = flying ? squareToPercent(flying.from) : null;
   const flightTo = flying ? squareToPercent(flying.to) : null;
+
+  /** Chess.com-style arrows work in show/replay (non-interactive) mode. */
+  const arrowsEnabled = !interactive;
+
+  const resolveSquare = useCallback((clientX: number, clientY: number) => {
+    const el = boardRef.current;
+    if (!el) return null;
+    return squareFromPoint(el, clientX, clientY);
+  }, []);
+
+  const onPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (!arrowsEnabled) return;
+
+      // Left click → clear arrows
+      if (event.button === 0) {
+        setArrows([]);
+        setDraft(null);
+        dragRef.current = null;
+        return;
+      }
+
+      // Right button drag → draw arrow
+      if (event.button !== 2) return;
+      const sq = resolveSquare(event.clientX, event.clientY);
+      if (!sq) return;
+      event.preventDefault();
+      dragRef.current = { from: sq, moved: false };
+      setDraft({ from: sq, to: sq });
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    [arrowsEnabled, resolveSquare],
+  );
+
+  const onPointerMove = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const sq = resolveSquare(event.clientX, event.clientY);
+      if (!sq) return;
+      if (sq !== drag.from) drag.moved = true;
+      setDraft({ from: drag.from, to: sq });
+    },
+    [resolveSquare],
+  );
+
+  const onPointerUp = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      dragRef.current = null;
+
+      const sq =
+        resolveSquare(event.clientX, event.clientY) ?? draft?.to ?? drag.from;
+      setDraft(null);
+
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        /* ignore */
+      }
+
+      // Right-click without drag → ignore (left click clears)
+      if (!drag.moved || sq === drag.from) return;
+
+      setArrows((prev) => toggleArrow(prev, { from: drag.from, to: sq }));
+    },
+    [draft?.to, resolveSquare],
+  );
+
+  const onPointerCancel = useCallback(() => {
+    dragRef.current = null;
+    setDraft(null);
+  }, []);
+
+  const onContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (arrowsEnabled) event.preventDefault();
+    },
+    [arrowsEnabled],
+  );
 
   return (
     <div className="board-stage">
       <div
+        ref={boardRef}
         className={[
           "board",
           boardFlash ? `board--flash-${boardFlash}` : "",
           spotlight ? "board--spotlight" : "",
           interactive ? "" : "board--replay",
+          arrowsEnabled ? "board--arrows" : "",
         ]
           .filter(Boolean)
           .join(" ")}
         role="grid"
         aria-label="Szachownica"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onContextMenu={onContextMenu}
       >
         {DISPLAY_RANKS.map((rank, rankIndex) =>
           DISPLAY_FILES.map((file, fileIndex) => {
@@ -163,6 +276,7 @@ export function Board({
         ) : null}
 
         <NoteParticles bursts={noteBursts} />
+        {arrowsEnabled ? <BoardArrows arrows={arrows} draft={draft} /> : null}
 
         {pendingPromotion ? (
           <div className="promotion-overlay" role="dialog" aria-modal="true">
